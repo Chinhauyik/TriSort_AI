@@ -1,139 +1,114 @@
-#include <Arduino.h>
+/**
+ * @file comms.cpp
+ * @brief Implementation of Wi-Fi initialization, Telegram Bot alerts, and Firebase RTDB PATCH sync.
+ */
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
-#include "config.h"
-#include "secrets.h"
 #include "comms.h"
+#include "secrets.h" // Contains Wi-Fi, Telegram, and Firebase credentials (excluded from Git)
 
-// Latch flags to prevent spamming Telegram every 2 seconds while a bin remains full
-static bool paperAlertSent   = false;
-static bool glassAlertSent   = false;
-static bool plasticAlertSent = false;
+// Compatibility fallback: supports both TELEGRAM_BOT_TOKEN and BOT_TOKEN in secrets.h
+#ifndef BOT_TOKEN
+  #ifdef TELEGRAM_BOT_TOKEN
+    #define BOT_TOKEN TELEGRAM_BOT_TOKEN
+  #endif
+#endif
 
-// Helper function: converts spaces and newlines into URL-safe characters for HTTP GET
-static String urlEncode(const String& msg) {
-  String encoded = "";
-  for (size_t i = 0; i < msg.length(); i++) {
-    char c = msg.charAt(i);
-    if (c == ' ') encoded += "%20";
-    else if (c == '\n') encoded += "%0A";
-    else encoded += c;
+#ifndef CHAT_ID
+  #ifdef TELEGRAM_CHAT_ID
+    #define CHAT_ID TELEGRAM_CHAT_ID
+  #endif
+#endif
+
+/**
+ * @brief Ensures a base URL string does not end with a trailing slash.
+ */
+static String trimTrailingSlash(const char* rawUrl) {
+  String url = String(rawUrl);
+  while (url.endsWith("/")) {
+    url.remove(url.length() - 1);
   }
-  return encoded;
+  return url;
 }
 
-// Initializes Wi-Fi connection with a 10-second timeout (20 attempts x 500ms)
 void initWiFi() {
+  WiFi.mode(WIFI_STA); // Station mode (connect to existing router/hotspot)
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  Serial.print("Connecting to Wi-Fi");
+  Serial.print("Connecting to WiFi");
 
+  // Wait up to 15 seconds (30 attempts x 500ms) so the kiosk still boots if Wi-Fi is down
   int attempts = 0;
-  while (WiFi.status() != WL_CONNECTED && attempts < 20) {
+  while (WiFi.status() != WL_CONNECTED && attempts < 30) {
     delay(500);
     Serial.print(".");
     attempts++;
   }
 
   if (WiFi.status() == WL_CONNECTED) {
-    Serial.println("\nWi-Fi Connected! IP: " + WiFi.localIP().toString());
+    Serial.println("\nWiFi connected! IP: " + WiFi.localIP().toString());
   } else {
-    Serial.println("\nWi-Fi Failed! Running in offline mode.");
+    Serial.println("\nWiFi failed. Running in offline mode.");
   }
 }
 
-// Sends an HTTPS GET request to the Telegram Bot API to notify the cleaner
-bool sendTelegramAlert(const String& message) {
-  if (WiFi.status() != WL_CONNECTED) {
-    Serial.println("Cannot send Telegram: Wi-Fi disconnected.");
-    return false;
-  }
+void sendTelegramAlert(const String& message) {
+  // Skip network call if ESP32 is offline
+  if (WiFi.status() != WL_CONNECTED) return;
 
+  // Use TLS client without root CA verification to save ESP32 RAM
   WiFiClientSecure client;
-  client.setInsecure(); // Skip SSL certificate verification for faster prototyping
+  client.setInsecure();
 
   HTTPClient http;
-  String url = "https://api.telegram.org/bot" + String(TELEGRAM_BOT_TOKEN) +
-               "/sendMessage?chat_id=" + String(TELEGRAM_CHAT_ID) +
-               "&text=" + urlEncode(message);
+  String url = "https://api.telegram.org/bot" + String(BOT_TOKEN) + "/sendMessage";
 
-  http.begin(client, url);
-  int httpCode = http.GET(); // Execute GET request
-  http.end();                // Free resources
+  // Send JSON via HTTP POST so spaces, %, and symbols never break query parameters
+  if (http.begin(client, url)) {
+    http.addHeader("Content-Type", "application/json");
 
-  if (httpCode == 200) {
-    Serial.println("Telegram alert sent: " + message);
-    return true;
-  } else {
-    Serial.printf("Telegram error, HTTP code: %d\n", httpCode);
-    return false;
+    String escapedMsg = message;
+    escapedMsg.replace("\\", "\\\\");
+    escapedMsg.replace("\"", "\\\"");
+    escapedMsg.replace("\n", "\\n");
+
+    String payload = "{\"chat_id\":\"" + String(CHAT_ID) + "\",\"text\":\"" + escapedMsg + "\"}";
+    int code = http.POST(payload);
+    Serial.printf("Telegram POST status: %d\n", code);
+    http.end(); // Free connection resources
   }
 }
 
-// Checks if any bin exceeds Volume >= 85% OR Mass >= Max, with hysteresis to reset flags
-void checkAndAlertBins(int paperPct, int glassPct, int plasticPct,
-                       float paperKg, float glassKg, float plasticKg) {
-  // --- 1. Paper Bin Check ---
-  bool paperFull = (paperPct >= BIN_FULL_PERCENT || paperKg >= BIN_MAX_MASS_KG);
-  if (paperFull && !paperAlertSent) {
-    if (sendTelegramAlert("TriSort AI Alert: Paper Bin is FULL (" + String(paperPct) + "%, " + String(paperKg, 2) + "kg)")) {
-      paperAlertSent = true; // Latch alert so it only sends once
-    }
-  } else if (paperPct < BIN_FULL_PERCENT - 10 && paperKg < BIN_MAX_MASS_KG * 0.8f) {
-    paperAlertSent = false;  // Reset latch once bin is emptied below 75% vol & 80% max mass
-  }
-
-  // --- 2. Glass Bin Check ---
-  bool glassFull = (glassPct >= BIN_FULL_PERCENT || glassKg >= BIN_MAX_MASS_KG);
-  if (glassFull && !glassAlertSent) {
-    if (sendTelegramAlert("TriSort AI Alert: Glass Bin is FULL (" + String(glassPct) + "%, " + String(glassKg, 2) + "kg)")) {
-      glassAlertSent = true;
-    }
-  } else if (glassPct < BIN_FULL_PERCENT - 10 && glassKg < BIN_MAX_MASS_KG * 0.8f) {
-    glassAlertSent = false;
-  }
-
-  // --- 3. Plastic / Can Bin Check ---
-  bool plasticFull = (plasticPct >= BIN_FULL_PERCENT || plasticKg >= BIN_MAX_MASS_KG);
-  if (plasticFull && !plasticAlertSent) {
-    if (sendTelegramAlert("TriSort AI Alert: Plastic/Can Bin is FULL (" + String(plasticPct) + "%, " + String(plasticKg, 2) + "kg)")) {
-      plasticAlertSent = true;
-    }
-  } else if (plasticPct < BIN_FULL_PERCENT - 10 && plasticKg < BIN_MAX_MASS_KG * 0.8f) {
-    plasticAlertSent = false;
-  }
-}
-
-// Sends live bin data to Firebase Realtime Database using HTTP PATCH
-bool pushBinLevelsToFirebase(int paperPct, int glassPct, int plasticPct,
-                             float paperKg, float glassKg, float plasticKg) {
-  if (WiFi.status() != WL_CONNECTED) return false;
+void updateFirebase(
+  int bin1Pct, int bin2Pct, int bin3Pct,
+  float mass1Kg, float mass2Kg, float mass3Kg,
+  int totalSorted, int wetRejected,
+  bool doorOpen
+) {
+  // Skip network call if ESP32 is offline
+  if (WiFi.status() != WL_CONNECTED) return;
 
   WiFiClientSecure client;
-  client.setInsecure(); // Skip SSL certificate verification
+  client.setInsecure();
+
+  // Safely build "/.json" endpoint even if FIREBASE_DB_URL has a trailing slash
+  String dbEndpoint = trimTrailingSlash(FIREBASE_DB_URL) + "/.json";
 
   HTTPClient http;
-  // Target path in Firebase (match "/bins.json" and key names to your existing dashboard)
-  String url = String(FIREBASE_DB_URL) + "/bins.json";
+  if (http.begin(client, dbEndpoint)) {
+    http.addHeader("Content-Type", "application/json");
 
-  // Build JSON payload containing both volume (%) and cumulative mass (kg)
-  String json = "{\"paper\":" + String(paperPct) +
-                ",\"glass\":" + String(glassPct) +
-                ",\"plastic\":" + String(plasticPct) +
-                ",\"paper_kg\":" + String(paperKg, 2) +
-                ",\"glass_kg\":" + String(glassKg, 2) +
-                ",\"plastic_kg\":" + String(plasticKg, 2) + "}";
+    // Build JSON payload matching the Firebase tree structure used by index.html
+    String payload = "{";
+    payload += "\"bins\":{\"bin1\":" + String(bin1Pct) + ",\"bin2\":" + String(bin2Pct) + ",\"bin3\":" + String(bin3Pct) + "},";
+    payload += "\"mass\":{\"bin1\":" + String(mass1Kg, 2) + ",\"bin2\":" + String(mass2Kg, 2) + ",\"bin3\":" + String(mass3Kg, 2) + "},";
+    payload += "\"stats\":{\"total_sorted\":" + String(totalSorted) + ",\"wet_rejected\":" + String(wetRejected) + "},";
+    payload += "\"status\":{\"door_open\":" + String(doorOpen ? "true" : "false") + "}";
+    payload += "}";
 
-  http.begin(client, url);
-  http.addHeader("Content-Type", "application/json");
-  int httpCode = http.PATCH(json); // PATCH updates only these fields without erasing other keys
-  http.end();                      // Free resources
-
-  if (httpCode == 200) {
-    Serial.println("Firebase updated: " + json);
-    return true;
-  } else {
-    Serial.printf("Firebase error, HTTP code: %d\n", httpCode);
-    return false;
+    // HTTP PATCH updates only the specified nodes without erasing other database data
+    int code = http.PATCH(payload);
+    Serial.printf("Firebase PATCH status: %d\n", code);
+    http.end(); // Free connection resources
   }
 }

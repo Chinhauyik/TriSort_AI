@@ -1,3 +1,7 @@
+/**
+ * @file oled_ui.cpp
+ * @brief OLED display UI implementation for the TriSort AI kiosk.
+ */
 #include <Arduino.h>
 #include <Wire.h>
 #include <Adafruit_GFX.h>
@@ -5,64 +9,77 @@
 #include "config.h"
 #include "oled_ui.h"
 
-// Create 128x64 OLED display object using hardware I2C (-1 = no dedicated reset pin)
-static Adafruit_SSD1306 display(128, 64, &Wire, -1);
+// ============================================================================
+// OLED HARDWARE CONSTANTS
+// ============================================================================
+#define SCREEN_WIDTH  128   // OLED display width in pixels
+#define SCREEN_HEIGHT 64    // OLED display height in pixels
+#define OLED_ADDR     0x3C  // Standard I2C address for 0.96" SSD1306 OLED
 
-// Starts I2C communication and displays the initial "READY" screen
+// Local display instance (static keeps it private to this file)
+static Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, -1);
+
 void initOLED() {
+  // Initialize I2C bus using pins defined in config.h
   Wire.begin(PIN_OLED_SDA, PIN_OLED_SCL);
 
-  // 0x3C is the standard I2C address for 0.96" SSD1306 OLED modules
-  if (!display.begin(SSD1306_SWITCHCAPVCC, 0x3C)) {
-    Serial.println("OLED init failed! Check SDA/SCL wiring.");
+  if (!display.begin(SSD1306_SWITCHCAPVCC, OLED_ADDR)) {
+    Serial.println("OLED init failed!");
     return;
   }
 
-  showStatusScreen("TRISORT AI", "READY", "Place item in cubby");
+  // Show boot splash screen
+  showStatusScreen("TriSort AI", "Booting...", "Connecting Wi-Fi");
 }
 
-// Renders a structured status message (e.g., READY, WET ITEM alert, or PAUSED)
 void showStatusScreen(const char* title, const char* line1, const char* line2) {
   display.clearDisplay();
   display.setTextColor(SSD1306_WHITE);
 
-  // Top header bar
+  // Top header
   display.setTextSize(1);
   display.setCursor(0, 0);
   display.println(title);
-  display.drawLine(0, 12, 127, 12, SSD1306_WHITE);
+  display.drawLine(0, 10, 128, 10, SSD1306_WHITE);
 
-  // Main highlighted status text
-  display.setTextSize(2);
-  display.setCursor(0, 22);
+  // Main status line
+  display.setCursor(0, 24);
   display.println(line1);
 
-  // Bottom instruction or sub-message
-  display.setTextSize(1);
-  display.setCursor(0, 48);
+  // Bottom hint / instruction
+  display.setCursor(0, 44);
   display.println(line2);
 
-  display.display(); // Push buffer to physical OLED screen
+  display.display();
 }
 
-// Renders the live fill percentages for Paper, Glass, and Plastic/Can bins
-void showBinLevels(int paperPct, int glassPct, int plasticPct) {
+void showBinLevels(
+  int paperPct, int glassPct, int plasticPct,
+  float mass1Kg, float mass2Kg, float mass3Kg,
+  int totalSorted, int wetRejected
+) {
   display.clearDisplay();
   display.setTextColor(SSD1306_WHITE);
 
   // Header
   display.setTextSize(1);
   display.setCursor(0, 0);
-  display.println("BIN FILL LEVELS");
-  display.drawLine(0, 12, 127, 12, SSD1306_WHITE);
+  display.println("TriSort AI - Status");
+  display.drawLine(0, 10, 128, 10, SSD1306_WHITE);
 
-  // Bin percentage rows
-  display.setCursor(0, 20);
-  display.printf("Paper:   %d%%\n", paperPct);
-  display.setCursor(0, 34);
-  display.printf("Glass:   %d%%\n", glassPct);
-  display.setCursor(0, 48);
-  display.printf("Plastic: %d%%\n", plasticPct);
+  // Live fill levels and cumulative mass for all 3 bins
+  display.setCursor(0, 16);
+  display.printf("Paper:   %3d%% %.2fkg", paperPct, mass1Kg);
 
-  display.display(); // Push buffer to physical OLED screen
+  display.setCursor(0, 28);
+  display.printf("Glass:   %3d%% %.2fkg", glassPct, mass2Kg);
+
+  display.setCursor(0, 40);
+  display.printf("Plast:   %3d%% %.2fkg", plasticPct, mass3Kg);
+
+  // Daily impact stats
+  display.setCursor(0, 54);
+  display.printf("Sorted:%d  Rej:%d", totalSorted, wetRejected);
+
+  display.display();
 }

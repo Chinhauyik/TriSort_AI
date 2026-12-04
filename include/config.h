@@ -47,8 +47,9 @@
 // =========================================================================
 // BIN CALIBRATION & ALERT THRESHOLDS
 // =========================================================================
-#define BIN_HEIGHT_CM    30.0  // Measured distance (cm) from sensor to empty bin floor
-#define BIN_FULL_PERCENT 85    // Volume percentage threshold to trigger "Bin Full" alert
-#define BIN_MAX_MASS_KG  5.0   // Cumulative mass limit (kg) to trigger "Bin Full" alert
+#define BIN_HEIGHT_CM        30.0  // Measured distance (cm) from sensor to empty bin floor
+#define BIN_SENSOR_OFFSET_CM 0.0f  // Optional mounting offset (cm) applied to raw readings
+#define BIN_FULL_PERCENT     85    // Volume percentage threshold to trigger "Bin Full" alert
+#define BIN_MAX_MASS_KG      5.0   // Cumulative mass limit (kg) to trigger "Bin Full" alert
 
 #endif

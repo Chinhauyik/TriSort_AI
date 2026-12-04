@@ -21,8 +21,8 @@ void loop() {
   showStatusScreen("TRISORT AI", "PAUSED", "Service Door Open");
   delay(2500);
 
-  // 3. Test the live bin fill levels screen with sample percentages
+  // 3. Test the live bin fill levels screen with sample percentages, masses, and counts
   Serial.println("Showing: Sample Bin Levels");
-  showBinLevels(35, 60, 90);
+  showBinLevels(35, 60, 90, 1.25f, 2.40f, 3.80f, 18, 2);
   delay(2500);
 }

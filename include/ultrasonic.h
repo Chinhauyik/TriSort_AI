@@ -17,7 +17,7 @@ void initUltrasonic();
 // Triggers a single HC-SR04 sensor and returns the measured distance in cm
 float readDistanceCm(int trigPin, int echoPin);
 
-// Converts a distance reading (cm) into a 0–100% bin fill level
+// Converts a distance reading (cm) into a 0-100% bin fill level
 int distanceToPercent(float distanceCm);
 
 // Reads all 3 ultrasonic sensors sequentially with anti-crosstalk delays

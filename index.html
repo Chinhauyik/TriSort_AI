@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TriSort AI — Bin Level Monitor</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    body {
+      background-color: #f4f6f9;
+      color: #1e293b;
+      padding: 28px 20px;
+      min-height: 100vh;
+    }
+
+    .container {
+      max-width: 1050px;
+      margin: 0 auto;
+    }
+
+    /* Header */
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      flex-wrap: wrap;
+      gap: 16px;
+      margin-bottom: 28px;
+    }
+
+    .title-group h1 {
+      font-size: 28px;
+      font-weight: 700;
+      color: #0f172a;
+      margin-bottom: 6px;
+    }
+
+    .subtitle-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .subtitle {
+      font-size: 15px;
+      color: #64748b;
+    }
+
+    .door-badge {
+      display: inline-block;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      background-color: #dcfce7;
+      color: #166534;
+    }
+
+    .door-badge.open {
+      background-color: #fee2e2;
+      color: #991b1b;
+    }
+
+    .lang-btn {
+      background-color: #2563eb;
+      color: #ffffff;
+      border: none;
+      border-radius: 8px;
+      padding: 10px 18px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 0.2s;
+    }
+
+    .lang-btn:hover {
+      background-color: #1d4ed8;
+    }
+
+    /* Bin Cards Grid */
+    .cards-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 22px;
+      margin-bottom: 24px;
+    }
+
+    .card {
+      background: #ffffff;
+      border-radius: 14px;
+      padding: 24px 22px 26px;
+      text-align: center;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
+      border-top: 6px solid #cbd5e1;
+    }
+
+    .card.paper { border-top-color: #2563eb; }
+    .card.glass { border-top-color: #8b5a2b; }
+    .card.plastic { border-top-color: #f97316; }
+
+    .bin-title {
+      font-size: 19px;
+      font-weight: 700;
+      color: #0f172a;
+      margin-bottom: 14px;
+    }
+
+    .bin-percent {
+      font-size: 46px;
+      font-weight: 800;
+      color: #0f172a;
+      line-height: 1.1;
+    }
+
+    .bin-mass {
+      font-size: 14px;
+      color: #64748b;
+      margin: 6px 0 18px;
+    }
+
+    .bin-mass strong {
+      color: #334155;
+    }
+
+    /* Progress Bar */
+    .progress-track {
+      width: 100%;
+      height: 18px;
+      background-color: #e2e8f0;
+      border-radius: 999px;
+      overflow: hidden;
+      margin-bottom: 16px;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      transition: width 0.4s ease, background-color 0.3s ease;
+    }
+
+    .fill-normal { background-color: #3b9c3f; }
+    .fill-warn   { background-color: #f59e0b; }
+    .fill-full   { background-color: #e13b3b; }
+
+    /* Status Pill */
+    .status-pill {
+      display: inline-block;
+      padding: 6px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 700;
+      color: #ffffff;
+    }
+
+    .pill-normal { background-color: #3b9c3f; }
+    .pill-warn   { background-color: #f59e0b; }
+    .pill-full   { background-color: #e13b3b; }
+
+    /* Daily Impact Strip */
+    .impact-strip {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 28px;
+      background: #ffffff;
+      border-radius: 12px;
+      padding: 14px 24px;
+      max-width: 540px;
+      margin: 0 auto 18px;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+      font-size: 15px;
+      color: #475569;
+    }
+
+    .impact-strip strong {
+      font-size: 17px;
+      color: #0f172a;
+      margin-left: 4px;
+    }
+
+    .impact-strip .rejected-val {
+      color: #dc2626;
+    }
+
+    /* Footer */
+    .footer {
+      text-align: center;
+      font-size: 14px;
+      color: #64748b;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Header -->
+    <div class="header">
+      <div class="title-group">
+        <h1 id="page-title">TriSort AI — Bin Level Monitor</h1>
+        <div class="subtitle-row">
+          <span class="subtitle" id="page-subtitle">Real-time smart recycling kiosk capacity</span>
+          <span id="door-status" class="door-badge">● System Active</span>
+        </div>
+      </div>
+      <button id="lang-toggle" class="lang-btn">Bahasa Melayu</button>
+    </div>
+
+    <!-- 3 Bin Cards -->
+    <div class="cards-grid">
+      <!-- Bin 1: Paper -->
+      <div class="card paper">
+        <div class="bin-title" id="title-bin1">Paper</div>
+        <div class="bin-percent" id="pct-bin1">0%</div>
+        <div class="bin-mass"><span class="mass-label">Mass:</span> <strong id="mass-bin1">0.00</strong> kg</div>
+        <div class="progress-track">
+          <div class="progress-fill fill-normal" id="bar-bin1"></div>
+        </div>
+        <span class="status-pill pill-normal" id="status-bin1">Normal</span>
+      </div>
+
+      <!-- Bin 2: Glass -->
+      <div class="card glass">
+        <div class="bin-title" id="title-bin2">Glass</div>
+        <div class="bin-percent" id="pct-bin2">0%</div>
+        <div class="bin-mass"><span class="mass-label">Mass:</span> <strong id="mass-bin2">0.00</strong> kg</div>
+        <div class="progress-track">
+          <div class="progress-fill fill-normal" id="bar-bin2"></div>
+        </div>
+        <span class="status-pill pill-normal" id="status-bin2">Normal</span>
+      </div>
+
+      <!-- Bin 3: Plastic & Aluminium -->
+      <div class="card plastic">
+        <div class="bin-title" id="title-bin3">Plastic & Aluminium</div>
+        <div class="bin-percent" id="pct-bin3">0%</div>
+        <div class="bin-mass"><span class="mass-label">Mass:</span> <strong id="mass-bin3">0.00</strong> kg</div>
+        <div class="progress-track">
+          <div class="progress-fill fill-normal" id="bar-bin3"></div>
+        </div>
+        <span class="status-pill pill-normal" id="status-bin3">Normal</span>
+      </div>
+    </div>
+
+    <!-- Daily Impact Strip -->
+    <div class="impact-strip">
+      <div><span id="label-sorted">Total Sorted:</span><strong id="total-sorted">0</strong></div>
+      <div><span id="label-rejected">Wet/Liquid Rejected:</span><strong id="wet-rejected" class="rejected-val">0</strong></div>
+    </div>
+
+    <!-- Footer Timestamp -->
+    <div class="footer">
+      <span id="label-updated">Last updated:</span> <span id="last-updated">--:--:--</span>
+    </div>
+  </div>
+
+  <!-- Firebase Realtime Database (Modular SDK) -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getDatabase, ref, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+    const firebaseConfig = {
+      databaseURL: "https://trisort-ai-dashboard-default-rtdb.asia-southeast1.firebasedatabase.app"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+
+    // Local state so language toggle updates all live values immediately
+    let lang = "en";
+    const state = {
+      bins: { bin1: 0, bin2: 0, bin3: 0 },
+      mass: { bin1: 0, bin2: 0, bin3: 0 },
+      stats: { total_sorted: 0, wet_rejected: 0 },
+      door_open: false
+    };
+
+    const text = {
+      en: {
+        title: "TriSort AI — Bin Level Monitor",
+        subtitle: "Real-time smart recycling kiosk capacity",
+        btn: "Bahasa Melayu",
+        bin1: "Paper",
+        bin2: "Glass",
+        bin3: "Plastic & Aluminium",
+        mass: "Mass:",
+        normal: "Normal",
+        warn: "Almost Full",
+        full: "FULL (Alert ≥ 85%)",
+        doorClosed: "● System Active",
+        doorOpen: "⚠ Service Door Open (Paused)",
+        sorted: "Total Sorted:",
+        rejected: "Wet/Liquid Rejected:",
+        updated: "Last updated:"
+      },
+      bm: {
+        title: "TriSort AI — Pemantau Paras Tong",
+        subtitle: "Kapasiti masa nyata kiosk kitar semula pintar",
+        btn: "English",
+        bin1: "Kertas",
+        bin2: "Kaca",
+        bin3: "Plastik & Aluminium",
+        mass: "Jisim:",
+        normal: "Normal",
+        warn: "Hampir Penuh",
+        full: "PENUH (Amaran ≥ 85%)",
+        doorClosed: "● Sistem Aktif",
+        doorOpen: "⚠ Pintu Servis Terbuka (Dijeda)",
+        sorted: "Jumlah Diisih:",
+        rejected: "Cecair/Basah Ditolak:",
+        updated: "Kemas kini terakhir:"
+      }
+    };
+
+    function updateBinUI(key) {
+      const pct = Math.max(0, Math.min(100, Number(state.bins[key]) || 0));
+      const mass = Number(state.mass[key]) || 0;
+      const t = text[lang];
+
+      document.getElementById(`pct-${key}`).textContent = `${pct}%`;
+      document.getElementById(`mass-${key}`).textContent = mass.toFixed(2);
+
+      const bar = document.getElementById(`bar-${key}`);
+      const pill = document.getElementById(`status-${key}`);
+      bar.style.width = `${pct}%`;
+
+      bar.classList.remove("fill-normal", "fill-warn", "fill-full");
+      pill.classList.remove("pill-normal", "pill-warn", "pill-full");
+
+      if (pct >= 85) {
+        bar.classList.add("fill-full");
+        pill.classList.add("pill-full");
+        pill.textContent = t.full;
+      } else if (pct >= 60) {
+        bar.classList.add("fill-warn");
+        pill.classList.add("pill-warn");
+        pill.textContent = t.warn;
+      } else {
+        bar.classList.add("fill-normal");
+        pill.classList.add("pill-normal");
+        pill.textContent = t.normal;
+      }
+    }
+
+    function renderAll() {
+      const t = text[lang];
+      document.getElementById("page-title").textContent = t.title;
+      document.getElementById("page-subtitle").textContent = t.subtitle;
+      document.getElementById("lang-toggle").textContent = t.btn;
+
+      document.getElementById("title-bin1").textContent = t.bin1;
+      document.getElementById("title-bin2").textContent = t.bin2;
+      document.getElementById("title-bin3").textContent = t.bin3;
+
+      document.querySelectorAll(".mass-label").forEach(el => {
+        el.textContent = t.mass;
+      });
+
+      document.getElementById("label-sorted").textContent = t.sorted;
+      document.getElementById("label-rejected").textContent = t.rejected;
+      document.getElementById("label-updated").textContent = t.updated;
+
+      document.getElementById("total-sorted").textContent = state.stats.total_sorted ?? 0;
+      document.getElementById("wet-rejected").textContent = state.stats.wet_rejected ?? 0;
+
+      const doorBadge = document.getElementById("door-status");
+      if (state.door_open) {
+        doorBadge.textContent = t.doorOpen;
+        doorBadge.classList.add("open");
+      } else {
+        doorBadge.textContent = t.doorClosed;
+        doorBadge.classList.remove("open");
+      }
+
+      updateBinUI("bin1");
+      updateBinUI("bin2");
+      updateBinUI("bin3");
+    }
+
+    function updateTimestamp() {
+      document.getElementById("last-updated").textContent = new Date().toLocaleTimeString();
+    }
+
+    // Language toggle button
+    document.getElementById("lang-toggle").addEventListener("click", () => {
+      lang = lang === "en" ? "bm" : "en";
+      renderAll();
+    });
+
+    // Firebase Listeners
+    onValue(ref(db, "bins"), (snap) => {
+      state.bins = snap.val() || { bin1: 0, bin2: 0, bin3: 0 };
+      renderAll();
+      updateTimestamp();
+    });
+
+    onValue(ref(db, "mass"), (snap) => {
+      state.mass = snap.val() || { bin1: 0, bin2: 0, bin3: 0 };
+      renderAll();
+      updateTimestamp();
+    });
+
+    onValue(ref(db, "stats"), (snap) => {
+      state.stats = snap.val() || { total_sorted: 0, wet_rejected: 0 };
+      renderAll();
+      updateTimestamp();
+    });
+
+    onValue(ref(db, "status/door_open"), (snap) => {
+      state.door_open = snap.val() === true;
+      renderAll();
+      updateTimestamp();
+    });
+  </script>
+</body>
+</html>

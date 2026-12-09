@@ -1,7 +1,8 @@
 /**
  * @file main.cpp
  * @brief Main firmware for TriSort AI peripheral controller (OLED UI, 3x HC-SR04 sensors,
- *        door safety interlock, Telegram alerts, and Firebase RTDB telemetry).
+ *        door safety interlock on PCB J5, buzzer feedback on PCB J4, Telegram alerts,
+ *        and Firebase RTDB telemetry).
  */
 #include <Arduino.h>
 #include <math.h>
@@ -37,6 +38,21 @@ bool alertSent1 = false, alertSent2 = false, alertSent3 = false;
 
 unsigned long lastSensorTime = 0;
 unsigned long lastSyncTime   = 0;
+
+/**
+ * @brief Pulses the feedback buzzer on PCB J4 (GPIO 19).
+ *        Note: If using a passive buzzer instead of an active buzzer, replace
+ *        digitalWrite() with tone(PIN_BUZZER, 2000, durationMs).
+ */
+void buzzFeedback(unsigned long durationMs) {
+#ifdef PIN_BUZZER
+  digitalWrite(PIN_BUZZER, HIGH);
+  delay(durationMs);
+  digitalWrite(PIN_BUZZER, LOW);
+#else
+  (void)durationMs;
+#endif
+}
 
 /**
  * @brief Checks all 3 bins against BIN_FULL_PERCENT (85%) or BIN_MAX_MASS_KG (5.0 kg)
@@ -134,17 +150,23 @@ void recordDrop(int binIndex, float itemMassGrams) {
   if (binIndex == 1) {
     massBin1 += massKg;
     totalSorted++;
+    buzzFeedback(BUZZ_OK_MS);
   } else if (binIndex == 2) {
     massBin2 += massKg;
     totalSorted++;
+    buzzFeedback(BUZZ_OK_MS);
   } else if (binIndex == 3) {
     massBin3 += massKg;
     totalSorted++;
+    buzzFeedback(BUZZ_OK_MS);
   } else {
     wetRejected++;
+    buzzFeedback(BUZZ_REJECT_MS);
   }
 
-  checkBinAlerts();
+  if (!doorOpen) {
+    checkBinAlerts();
+  }
   updateOLED();
   updateFirebase(bin1Pct, bin2Pct, bin3Pct, massBin1, massBin2, massBin3, totalSorted, wetRejected, doorOpen);
   lastSyncTime = millis();
@@ -152,7 +174,7 @@ void recordDrop(int binIndex, float itemMassGrams) {
 
 /**
  * @brief Bench-testing Serial commands (115200 baud) to simulate drops and verify cloud/OLED sync.
- *        Commands: "d <0-3> <grams>" (e.g. "d 1 45"), "r" (reset counters & masses)
+ *        Commands: "d <0-3> <grams>" (e.g. "d 1 45"), "s" (force sync), "r" (reset counters & masses)
  */
 void handleSerialCommands() {
   if (!Serial.available()) return;
@@ -170,6 +192,16 @@ void handleSerialCommands() {
     } else {
       Serial.println("[SIM] Usage: d <0=Wet, 1=Paper, 2=Glass, 3=Plastic> <grams>");
     }
+  } else if (cmd.equalsIgnoreCase("s")) {
+    Serial.println("[SIM] Forcing sensor poll & Firebase sync...");
+    pollUltrasonicBins();
+    if (!doorOpen) {
+      checkBinAlerts();
+    }
+    updateOLED();
+    updateFirebase(bin1Pct, bin2Pct, bin3Pct, massBin1, massBin2, massBin3, totalSorted, wetRejected, doorOpen);
+    lastSensorTime = millis();
+    lastSyncTime   = millis();
   } else if (cmd.equalsIgnoreCase("r")) {
     massBin1 = massBin2 = massBin3 = 0.0f;
     totalSorted = wetRejected = 0;
@@ -185,8 +217,19 @@ void setup() {
   Serial.begin(115200);
   delay(300);
   Serial.println("\n=== TriSort AI Peripheral Controller Booting ===");
+  Serial.printf("[PCB] US1(H4):%d/%d | US2(H5):%d/%d | US3(H6):%d/%d | DOOR(J5):%d | BUZZ(J4):%d\n",
+                PIN_US_PAPER_TRIG, PIN_US_PAPER_ECHO,
+                PIN_US_GLASS_TRIG, PIN_US_GLASS_ECHO,
+                PIN_US_PLASTIC_TRIG, PIN_US_PLASTIC_ECHO,
+                PIN_DOOR_SW, PIN_BUZZER);
 
-  // Configure safety interlock limit switch with internal pull-up resistor
+  // Initialize buzzer OFF immediately to prevent startup noise
+#ifdef PIN_BUZZER
+  pinMode(PIN_BUZZER, OUTPUT);
+  digitalWrite(PIN_BUZZER, LOW);
+#endif
+
+  // Configure safety interlock limit switch (PCB J5) with internal pull-up resistor
   pinMode(PIN_DOOR_SW, INPUT_PULLUP);
   doorOpen     = (digitalRead(PIN_DOOR_SW) == DOOR_OPEN_STATE);
   lastDoorOpen = doorOpen;
@@ -200,19 +243,21 @@ void setup() {
 
   // Take initial bin reading and push startup state to OLED & Firebase
   pollUltrasonicBins();
-  checkBinAlerts();
+  if (!doorOpen) {
+    checkBinAlerts();
+  }
   updateOLED();
   updateFirebase(bin1Pct, bin2Pct, bin3Pct, massBin1, massBin2, massBin3, totalSorted, wetRejected, doorOpen);
 
   lastSensorTime = millis();
   lastSyncTime   = millis();
-  Serial.println("[BOOT] Ready. Serial test cmds: 'd <0-3> <grams>' | 'r'");
+  Serial.println("[BOOT] Ready. Serial test cmds: 'd <0-3> <grams>' | 's' | 'r'");
 }
 
 void loop() {
   handleSerialCommands();
 
-  // 1. Poll service door safety interlock with 30ms debounce
+  // 1. Poll service door safety interlock (PCB J5) with 30ms debounce
   bool rawDoorOpen = (digitalRead(PIN_DOOR_SW) == DOOR_OPEN_STATE);
   if (rawDoorOpen != lastDoorOpen) {
     delay(30);
@@ -228,21 +273,25 @@ void loop() {
       // If door just closed after servicing, auto-reset mass for any emptied bins
       if (wasOpen && !doorOpen) {
         checkEmptiedBinsAfterService();
+        checkBinAlerts();
       }
 
       updateOLED();
       updateFirebase(bin1Pct, bin2Pct, bin3Pct, massBin1, massBin2, massBin3, totalSorted, wetRejected, doorOpen);
-      lastSyncTime = millis();
+      lastSensorTime = millis();
+      lastSyncTime   = millis();
     }
   }
 
   unsigned long now = millis();
 
-  // 2. Periodically measure ultrasonic levels, check alerts, and refresh OLED (every 1s)
+  // 2. Periodically measure ultrasonic levels, check alerts (only when door closed), and refresh OLED (every 1s)
   if (now - lastSensorTime >= SENSOR_INTERVAL_MS) {
     lastSensorTime = now;
     pollUltrasonicBins();
-    checkBinAlerts();
+    if (!doorOpen) {
+      checkBinAlerts();
+    }
     updateOLED();
   }
 

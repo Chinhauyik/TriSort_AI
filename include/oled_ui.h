@@ -1,6 +1,6 @@
 /**
  * @file oled_ui.h
- * @brief OLED display UI function declarations for the TriSort AI kiosk.
+ * @brief OLED display UI function declarations for the TriSort AI kiosk (PCB header H8).
  */
 #ifndef OLED_UI_H
 #define OLED_UI_H

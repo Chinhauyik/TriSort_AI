@@ -45,7 +45,7 @@
       display: flex;
       align-items: center;
       flex-wrap: wrap;
-      gap: 12px;
+      gap: 10px;
     }
 
     .subtitle {
@@ -53,12 +53,15 @@
       color: #64748b;
     }
 
-    .door-badge {
+    .badge {
       display: inline-block;
       padding: 4px 12px;
       border-radius: 999px;
       font-size: 13px;
       font-weight: 600;
+    }
+
+    .door-badge {
       background-color: #dcfce7;
       color: #166534;
     }
@@ -66,6 +69,21 @@
     .door-badge.open {
       background-color: #fee2e2;
       color: #991b1b;
+    }
+
+    .conn-badge {
+      background-color: #e2e8f0;
+      color: #475569;
+    }
+
+    .conn-badge.online {
+      background-color: #dbeafe;
+      color: #1e40af;
+    }
+
+    .conn-badge.offline {
+      background-color: #fef3c7;
+      color: #92400e;
     }
 
     .lang-btn {
@@ -101,8 +119,8 @@
       border-top: 6px solid #cbd5e1;
     }
 
-    .card.paper { border-top-color: #2563eb; }
-    .card.glass { border-top-color: #8b5a2b; }
+    .card.paper   { border-top-color: #2563eb; }
+    .card.glass   { border-top-color: #8b5a2b; }
     .card.plastic { border-top-color: #f97316; }
 
     .bin-title {
@@ -206,7 +224,8 @@
         <h1 id="page-title">TriSort AI — Bin Level Monitor</h1>
         <div class="subtitle-row">
           <span class="subtitle" id="page-subtitle">Real-time smart recycling kiosk capacity</span>
-          <span id="door-status" class="door-badge">● System Active</span>
+          <span id="door-status" class="badge door-badge">● System Active</span>
+          <span id="conn-status" class="badge conn-badge">Connecting...</span>
         </div>
       </div>
       <button id="lang-toggle" class="lang-btn">Bahasa Melayu</button>
@@ -265,12 +284,18 @@
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
     import { getDatabase, ref, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
+    // Thresholds synced with firmware include/config.h
+    const BIN_WARN_PERCENT = 60;
+    const BIN_FULL_PERCENT = 85;
+    const BIN_WARN_MASS_KG = 4.0;
+    const BIN_MAX_MASS_KG  = 5.0;
+
     const firebaseConfig = {
       databaseURL: "https://trisort-ai-dashboard-default-rtdb.asia-southeast1.firebasedatabase.app"
     };
 
     const app = initializeApp(firebaseConfig);
-    const db = getDatabase(app);
+    const db  = getDatabase(app);
 
     // Local state so language toggle updates all live values immediately
     let lang = "en";
@@ -278,11 +303,13 @@
       bins: { bin1: 0, bin2: 0, bin3: 0 },
       mass: { bin1: 0, bin2: 0, bin3: 0 },
       stats: { total_sorted: 0, wet_rejected: 0 },
-      door_open: false
+      door_open: false,
+      connected: null
     };
 
     const text = {
       en: {
+        htmlLang: "en",
         title: "TriSort AI — Bin Level Monitor",
         subtitle: "Real-time smart recycling kiosk capacity",
         btn: "Bahasa Melayu",
@@ -292,14 +319,19 @@
         mass: "Mass:",
         normal: "Normal",
         warn: "Almost Full",
-        full: "FULL (Alert ≥ 85%)",
+        fullVol: "FULL (Alert ≥ 85%)",
+        fullMass: "FULL (Weight ≥ 5.0 kg)",
         doorClosed: "● System Active",
         doorOpen: "⚠ Service Door Open (Paused)",
+        connConnecting: "Connecting...",
+        connOnline: "Cloud Live",
+        connOffline: "Cloud Offline",
         sorted: "Items Recycled:",
         rejected: "Wet/Liquid Rejected:",
         updated: "Last updated:"
       },
       bm: {
+        htmlLang: "ms",
         title: "TriSort AI — Pemantau Paras Tong",
         subtitle: "Kapasiti masa nyata kiosk kitar semula pintar",
         btn: "English",
@@ -309,9 +341,13 @@
         mass: "Jisim:",
         normal: "Normal",
         warn: "Hampir Penuh",
-        full: "PENUH (Amaran ≥ 85%)",
+        fullVol: "PENUH (Amaran ≥ 85%)",
+        fullMass: "PENUH (Berat ≥ 5.0 kg)",
         doorClosed: "● Sistem Aktif",
         doorOpen: "⚠ Pintu Servis Terbuka (Dijeda)",
+        connConnecting: "Menyambung...",
+        connOnline: "Awan Aktif",
+        connOffline: "Awan Luar Talian",
         sorted: "Item Dikitar Semula:",
         rejected: "Ditolak (Basah/Cecair):",
         updated: "Kemas kini terakhir:"
@@ -319,25 +355,25 @@
     };
 
     function updateBinUI(key) {
-      const pct = Math.max(0, Math.min(100, Number(state.bins[key]) || 0));
-      const mass = Number(state.mass[key]) || 0;
-      const t = text[lang];
+      const pct  = Math.max(0, Math.min(100, Math.round(Number(state.bins?.[key]) || 0)));
+      const mass = Math.max(0, Number(state.mass?.[key]) || 0);
+      const t    = text[lang];
 
-      document.getElementById(`pct-${key}`).textContent = `${pct}%`;
+      document.getElementById(`pct-${key}`).textContent  = `${pct}%`;
       document.getElementById(`mass-${key}`).textContent = mass.toFixed(2);
 
-      const bar = document.getElementById(`bar-${key}`);
+      const bar  = document.getElementById(`bar-${key}`);
       const pill = document.getElementById(`status-${key}`);
       bar.style.width = `${pct}%`;
 
       bar.classList.remove("fill-normal", "fill-warn", "fill-full");
       pill.classList.remove("pill-normal", "pill-warn", "pill-full");
 
-      if (pct >= 85) {
+      if (pct >= BIN_FULL_PERCENT || mass >= BIN_MAX_MASS_KG) {
         bar.classList.add("fill-full");
         pill.classList.add("pill-full");
-        pill.textContent = t.full;
-      } else if (pct >= 60) {
+        pill.textContent = (pct >= BIN_FULL_PERCENT) ? t.fullVol : t.fullMass;
+      } else if (pct >= BIN_WARN_PERCENT || mass >= BIN_WARN_MASS_KG) {
         bar.classList.add("fill-warn");
         pill.classList.add("pill-warn");
         pill.textContent = t.warn;
@@ -350,24 +386,27 @@
 
     function renderAll() {
       const t = text[lang];
-      document.getElementById("page-title").textContent = t.title;
+      document.documentElement.lang = t.htmlLang;
+      document.title = t.title;
+
+      document.getElementById("page-title").textContent    = t.title;
       document.getElementById("page-subtitle").textContent = t.subtitle;
-      document.getElementById("lang-toggle").textContent = t.btn;
+      document.getElementById("lang-toggle").textContent   = t.btn;
 
       document.getElementById("title-bin1").textContent = t.bin1;
       document.getElementById("title-bin2").textContent = t.bin2;
       document.getElementById("title-bin3").textContent = t.bin3;
 
-      document.querySelectorAll(".mass-label").forEach(el => {
+      document.querySelectorAll(".mass-label").forEach((el) => {
         el.textContent = t.mass;
       });
 
-      document.getElementById("label-sorted").textContent = t.sorted;
+      document.getElementById("label-sorted").textContent   = t.sorted;
       document.getElementById("label-rejected").textContent = t.rejected;
-      document.getElementById("label-updated").textContent = t.updated;
+      document.getElementById("label-updated").textContent  = t.updated;
 
-      document.getElementById("total-sorted").textContent = state.stats.total_sorted ?? 0;
-      document.getElementById("wet-rejected").textContent = state.stats.wet_rejected ?? 0;
+      document.getElementById("total-sorted").textContent = Math.max(0, Number(state.stats?.total_sorted) || 0);
+      document.getElementById("wet-rejected").textContent = Math.max(0, Number(state.stats?.wet_rejected) || 0);
 
       const doorBadge = document.getElementById("door-status");
       if (state.door_open) {
@@ -376,6 +415,18 @@
       } else {
         doorBadge.textContent = t.doorClosed;
         doorBadge.classList.remove("open");
+      }
+
+      const connBadge = document.getElementById("conn-status");
+      connBadge.classList.remove("online", "offline");
+      if (state.connected === true) {
+        connBadge.textContent = t.connOnline;
+        connBadge.classList.add("online");
+      } else if (state.connected === false) {
+        connBadge.textContent = t.connOffline;
+        connBadge.classList.add("offline");
+      } else {
+        connBadge.textContent = t.connConnecting;
       }
 
       updateBinUI("bin1");
@@ -387,36 +438,50 @@
       document.getElementById("last-updated").textContent = new Date().toLocaleTimeString();
     }
 
+    function handleDbError(node) {
+      return (err) => {
+        console.error(`[Firebase] Listener error on "${node}":`, err);
+        state.connected = false;
+        renderAll();
+      };
+    }
+
     // Language toggle button
     document.getElementById("lang-toggle").addEventListener("click", () => {
-      lang = lang === "en" ? "bm" : "en";
+      lang = (lang === "en") ? "bm" : "en";
       renderAll();
     });
 
-    // Firebase Listeners
+    // Firebase connection state listener
+    onValue(ref(db, ".info/connected"), (snap) => {
+      state.connected = snap.val() === true;
+      renderAll();
+    });
+
+    // Firebase telemetry listeners (schema matches src/comms.cpp)
     onValue(ref(db, "bins"), (snap) => {
       state.bins = snap.val() || { bin1: 0, bin2: 0, bin3: 0 };
       renderAll();
       updateTimestamp();
-    });
+    }, handleDbError("bins"));
 
     onValue(ref(db, "mass"), (snap) => {
       state.mass = snap.val() || { bin1: 0, bin2: 0, bin3: 0 };
       renderAll();
       updateTimestamp();
-    });
+    }, handleDbError("mass"));
 
     onValue(ref(db, "stats"), (snap) => {
       state.stats = snap.val() || { total_sorted: 0, wet_rejected: 0 };
       renderAll();
       updateTimestamp();
-    });
+    }, handleDbError("stats"));
 
     onValue(ref(db, "status/door_open"), (snap) => {
       state.door_open = snap.val() === true;
       renderAll();
       updateTimestamp();
-    });
+    }, handleDbError("status/door_open"));
   </script>
 </body>
 </html>

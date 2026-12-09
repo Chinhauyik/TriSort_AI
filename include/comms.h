@@ -2,11 +2,13 @@
  * @file comms.h
  * @brief Network communication declarations for Wi-Fi, Telegram Bot API, and Firebase RTDB.
  */
-#pragma once
+#ifndef COMMS_H
+#define COMMS_H
+
 #include <Arduino.h>
 
 /**
- * @brief Connects the ESP32 to the configured Wi-Fi network with a 15-second timeout.
+ * @brief Connects the ESP32 to the configured 2.4 GHz Wi-Fi network with a 15-second timeout.
  */
 void initWiFi();
 
@@ -34,3 +36,5 @@ void updateFirebase(
   int totalSorted, int wetRejected,
   bool doorOpen
 );
+
+#endif // COMMS_H

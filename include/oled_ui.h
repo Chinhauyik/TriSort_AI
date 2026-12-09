@@ -7,7 +7,7 @@
 
 /**
  * @brief Initializes the I2C bus (using PIN_OLED_SDA and PIN_OLED_SCL)
- *        and the 128x64 SSD1306 OLED display.
+ *        and the 0.91-inch (128x32) SSD1306 OLED display.
  */
 void initOLED();
 
@@ -21,7 +21,7 @@ void showStatusScreen(const char* title, const char* line1, const char* line2);
 
 /**
  * @brief Displays live fill percentages (%), cumulative mass (kg), and item counters
- *        for all three recycling bins.
+ *        for all three recycling bins on the 128x32 screen.
  * @param paperPct    Paper bin fill percentage (0-100).
  * @param glassPct    Glass bin fill percentage (0-100).
  * @param plasticPct  Plastic & Aluminium bin fill percentage (0-100).
@@ -37,4 +37,4 @@ void showBinLevels(
   int totalSorted, int wetRejected
 );
 
-#endif
+#endif // OLED_UI_H
